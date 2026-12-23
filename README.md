@@ -52,7 +52,7 @@ you ───sudo root-broker approve──────────────�
 - **Root's PATH.** `argv[0]` is resolved against a fixed root PATH, never the caller's.
 - **Clean environment.** The command doesn't inherit any of the agent's environment variables.
 - **Files are pinned.** Every existing file named in argv is hashed when the request is made. If any of them changes before you approve, the run is refused (exit 126).
-- **Agent-editable files are flagged.** If the agent could edit a file in the request, or replace it in any parent directory, the request carries a ⚠ warning: review the file's contents, not just its name.
+- **Agent-editable files are flagged.** If the agent could edit a file in the request, or replace it in any parent directory, the request carries a ⚠ warning: review the file's contents, not just its name. If the file is UTF-8 text of 64 KiB or less, its contents are captured from the same read that pinned its hash, and the phone page shows them.
 - **Requests expire.** A pending request expires after an hour, and pending requests are dropped when the daemon restarts, never run later.
 - **Everything is audited.** Every request, decision and result goes to `/var/lib/root-broker/audit.jsonl`, and each command's output is saved under `out/`.
 - **Auto-approve list.** `auto_approve` in the config lists exact argv lists that run without asking, such as read-only status commands. The match must be exact, and a request with ⚠ warnings is never auto-approved.
@@ -80,7 +80,7 @@ The page shows the full command (one argument per line, with any non-ASCII or co
 - **Tailscale identity.** For each connection, the daemon asks tailscaled which device sent it and accepts only the listed device StableIDs (`tailscale whois`). WireGuard authenticates that answer, so a process on the host itself, the agent included, can't pass for the phone.
 - **Tailscale interface.** The listener is bound to `tailscale0`, so only packets that actually arrived over Tailscale reach it.
 - **No hijacking from other pages.** The Host header must match, which stops DNS rebinding, and a POST must be same-origin and carry an HMAC token that appears only inside the page. The page runs no scripts and can't be framed.
-- **Warned requests need sudo.** A request with ⚠ warnings can only be denied from the phone, unless you set `allow_warned`.
+- **Warned requests show the file.** A request with ⚠ warnings shows the full contents of each agent-editable file, so you can read it and approve from the phone. The pinned hash means that what you read is what runs: if the file changes, the run is refused. If any such file is binary or over 64 KiB, the page can't show it, so the request can only be denied from the phone. Approve it with sudo instead, unless you set `allow_warned`.
 
 Other options: `url` (the link in the push), `hosts` (extra accepted Host values), `ttl_button` and `bind_device`. The phone is effectively a root key, so keep a screen lock on it.
 

@@ -171,26 +171,45 @@ try:
     page("POST", "/r/7", "token=bad&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=403)
     html_ = page("POST", "/r/7", f"token={tok}&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=200)
     expect("<p>Exit 0</p><pre>from phone\n</pre>" in html_, "phone approval runs the command")
-    run("request-root", "--no-wait", "--reason", "phone warned", "--", "cat", "f.txt", code=0)
+    with open(f"{work}/b.bin", "wb") as f:
+        f.write(b"\x7fELF\0\0")
+    run("request-root", "--no-wait", "--reason", "phone warned binary", "--", "cat", "b.bin", code=0)
     page("POST", "/r/8", f"token={tok}&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=403)
-    tok8 = token(page("GET", "/r/8", status=200))
+    html_ = page("GET", "/r/8", status=200)
+    expect("binary or over 64 KiB" in html_ and "value=approve" not in html_,
+           "an agent-editable binary can't be approved from the phone")
+    tok8 = token(html_)
     page("POST", "/r/8", f"token={tok8}&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=409)
     page("POST", "/r/8", f"token={tok8}&action=deny", {"Origin": f"http://127.0.0.1:{PORT}"}, status=200)
+    with open(f"{work}/f.txt", "w") as f:
+        f.write("two\tcols <b>\n")
+    run("request-root", "--no-wait", "--reason", "phone warned text", "--", "cat", "f.txt", code=0)
+    html_ = page("GET", "/r/9", status=200)
+    expect("<pre>two\tcols &lt;b&gt;\n</pre>" in html_, "an agent-editable text file's contents are on the page")
+    expect("value=approve" in html_, "an agent-editable text file can be approved from the phone")
+    html_ = page("POST", "/r/9", f"token={token(html_)}&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=200)
+    expect("<p>Exit 0</p><pre>two\tcols &lt;b&gt;\n</pre>" in html_, "phone approval of a shown file runs it")
+    run("request-root", "--no-wait", "--reason", "phone warned changed", "--", "cat", "f.txt", code=0)
+    tok10 = token(page("GET", "/r/10", status=200))
+    with open(f"{work}/f.txt", "w") as f:
+        f.write("swapped after review\n")
+    html_ = page("POST", "/r/10", f"token={tok10}&action=approve", {"Sec-Fetch-Site": "same-origin"}, status=200)
+    expect("<p>Exit 126</p>" in html_ and "swapped" not in html_, "a file changed after it was shown is refused")
     page("GET", "/", status=200)
     page("GET", "/nope", status=404)
 
     # restart: anything still pending is dropped, never run later
     run("request-root", "--no-wait", "--reason", "left pending", "--", "echo", "pending", code=0)
-    run("root-broker", "show", "9", code=0)
+    run("root-broker", "show", "11", code=0)
     d.terminate()
     d.wait()
     d = start()
     run("root-broker", "list", "3", code=0)
-    expect("expired" in run("root-broker", "approve", "9", code=1).stderr, "pending request is dropped on restart")
+    expect("expired" in run("root-broker", "approve", "11", code=1).stderr, "pending request is dropped on restart")
 
     # terminal: escape sequences and bidi characters in agent text are shown, not interpreted
     run("request-root", "--no-wait", "--reason", "tty ‮", "--", "echo", "a\x1b[2K\rb", code=0)
-    for p in (run("root-broker", "show", "10", code=0), run("root-broker", "list", "1", code=0)):
+    for p in (run("root-broker", "show", "12", code=0), run("root-broker", "list", "1", code=0)):
         expect("\x1b" not in p.stdout and "‮" not in p.stdout, "no raw escape/bidi characters reach the terminal")
         expect("\\u001b[2K\\u000db" in p.stdout and "\\u202e" in p.stdout, "escaped characters are made visible")
     run("request-root", "--help", code=0)

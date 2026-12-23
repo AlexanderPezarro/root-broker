@@ -26,7 +26,8 @@ PHONE_DEFAULTS = {
     "url": None,                 # link put in the ntfy push; default http://<listen>
     "hosts": [],                 # extra Host header values to accept (e.g. a MagicDNS name:port)
     "bind_device": "tailscale0",  # SO_BINDTODEVICE: only accept packets that arrived on this interface
-    "allow_warned": False,       # may the phone approve ⚠ requests (agent-editable files)? Default: sudo only
+    "allow_warned": False,       # may the phone approve ⚠ requests whose agent-editable file it can't show
+                                 # (binary or over 64 KiB)? Default: sudo only. Small text files are always shown.
     "ttl_button": 1800,          # seconds for the "approve + auto-approve identical" button; 0 hides it
 }
 

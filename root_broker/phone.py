@@ -17,6 +17,7 @@ import time
 import urllib.parse
 
 from . import pages, tailscale
+from .broker import reviewable
 from .config import phone_base_url
 from .text import show
 
@@ -117,8 +118,9 @@ class PhoneHandler(http.server.BaseHTTPRequestHandler):
             if action == "deny":
                 self.broker.deny(rid, by, note=f"denied from {who}")
             elif action in ("approve", "approve_ttl"):
-                if r and r["warnings"] and not self.phone["allow_warned"]:
-                    raise PermissionError("this request has ⚠ warnings: approve it with sudo after reading the files")
+                if r and r["warnings"] and not (reviewable(r) or self.phone["allow_warned"]):
+                    raise PermissionError("an agent-editable file in this request is binary or too large to show"
+                                          " here: approve it with sudo after reading it")
                 ttl = self.phone["ttl_button"] if action == "approve_ttl" else 0
                 self.broker.approve(rid, by, ttl=ttl, note=f"approved from {who}")
             else:

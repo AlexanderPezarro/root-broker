@@ -8,9 +8,13 @@ import stat
 
 from .config import ROOT_PATH
 
+REVIEW_MAX = 64 * 1024  # an agent-editable file up to this size, if it is UTF-8 text, is shown to the approver
+
 
 def prepare(argv, cwd, uid):
-    """Validate a request. Returns (argv with argv[0] resolved, {path: sha256} of files named in it, warnings)."""
+    """Validate a request. Returns (argv with argv[0] resolved, {path: sha256} of files named in it, warnings,
+    {path: text or None} of the agent-editable ones). The text is the exact bytes that were hashed, so what the
+    approver reads is what runs (execute() refuses if the hash changed); None means binary or over REVIEW_MAX."""
     if not argv or not all(isinstance(a, str) for a in argv):
         raise ValueError("argv must be a non-empty list of strings")
     if any("\0" in a for a in argv):
@@ -20,15 +24,34 @@ def prepare(argv, cwd, uid):
         raise ValueError(f"{argv[0]!r} not found on root's PATH")
     if not os.path.isdir(cwd):
         raise ValueError(f"cwd {cwd!r} is not a directory")
-    files, warnings = {}, []
+    files, warnings, review = {}, [], {}
     for a in [exe] + argv[1:]:
         p = a if os.path.isabs(a) else os.path.join(cwd, a)
         if a.startswith("-") or not os.path.isfile(p):
             continue
-        files[os.path.abspath(p)] = sha256(p)
-        if writable_by(p, uid):
-            warnings.append(f"{p} is writable by the requester: review its contents, not just its name")
-    return [exe] + argv[1:], files, warnings
+        key = os.path.abspath(p)
+        if not writable_by(p, uid):
+            files[key] = sha256(p)
+            continue
+        with open(p, "rb") as f:  # one read gives both the hash and the text, so they can't disagree
+            head = f.read(REVIEW_MAX + 1)
+            h = hashlib.sha256(head)
+            for chunk in iter(lambda: f.read(1 << 16), b""):
+                h.update(chunk)
+        files[key] = h.hexdigest()
+        review[key] = as_text(head)
+        warnings.append(f"{p} is writable by the requester: review its contents, not just its name")
+    return [exe] + argv[1:], files, warnings, review
+
+
+def as_text(data):
+    """data as str if it is small UTF-8 text without NULs, else None."""
+    if len(data) > REVIEW_MAX or b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def changed_files(files):

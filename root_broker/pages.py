@@ -6,6 +6,7 @@ import html
 import shlex
 import time
 
+from .broker import reviewable
 from .text import show
 
 CSS = """body{font:16px/1.45 system-ui,sans-serif;margin:0;padding:16px;background:#fff;color:#111;max-width:46rem}
@@ -14,7 +15,7 @@ code,pre{background:#f2f2f2;padding:2px 4px;border-radius:4px;overflow-wrap:anyw
 pre{padding:8px;max-height:60vh;overflow:auto}.warn{color:#b45309;font-weight:600}mark{background:#fde047;color:#000}
 button{font-size:18px;padding:14px;margin:6px 0;width:100%;border-radius:8px;border:0}
 .ok{background:#15803d;color:#fff}.ttl{background:#1d4ed8;color:#fff}.no{background:#b91c1c;color:#fff}
-a{color:inherit}li{margin:4px 0}"""
+a{color:inherit}li{margin:4px 0}summary{cursor:pointer;margin:8px 0}"""
 
 
 def document(title, body):
@@ -41,13 +42,20 @@ def detail_page(r, cfg, phone, token):
          f"<p>cwd <code>{show(r['cwd'])}</code></p><p>Why: {show(r['reason'])}</p>")
     for w in r["warnings"]:
         b += f"<p class=warn>⚠ {show(w)}</p>"
+    for p, text in (r.get("review") or {}).items():
+        if text is None:
+            b += f"<p class=warn>Can't show <code>{show(p)}</code> here: it is binary or over 64 KiB.</p>"
+        else:
+            n = len(text.splitlines())
+            b += (f"<details open><summary>Contents of <code>{show(p)}</code> ({n} line{'s' * (n != 1)}), pinned:"
+                  f" if it changes, the run is refused</summary><pre>{show(text, keep_tabs=True)}</pre></details>")
     if r["files"]:
         b += "<p>Files pinned by hash:</p><ul>" + "".join(
             f"<li><code>{show(p)}</code> {h[:12]}</li>" for p, h in r["files"].items()) + "</ul>"
     if state == "pending":
-        if r["warnings"] and not phone["allow_warned"]:
-            b += (f"<p class=warn>A file in this request can be edited by the agent. Read it, then approve with "
-                  f"<code>sudo root-broker approve {r['id']}</code>.</p>")
+        if r["warnings"] and not (reviewable(r) or phone["allow_warned"]):
+            b += (f"<p class=warn>A file in this request can be edited by the agent and can't be shown here. Read it,"
+                  f" then approve with <code>sudo root-broker approve {r['id']}</code>.</p>")
             buttons = "<button class=no name=action value=deny>Deny</button>"
         else:
             buttons = "<button class=ok name=action value=approve>Approve and run as root</button>"
@@ -59,7 +67,7 @@ def detail_page(r, cfg, phone, token):
         b += (f"<form method=post action='/r/{r['id']}'>"
               f"<input type=hidden name=token value='{token}'>{buttons}</form>")
     elif state in ("done", "refused"):
-        b += f"<p>Exit {show(r.get('exit'))}</p><pre>{show((r.get('output') or '')[-20000:])}</pre>"
+        b += f"<p>Exit {show(r.get('exit'))}</p><pre>{show((r.get('output') or '')[-20000:], keep_tabs=True)}</pre>"
     elif state == "running":
         b += f"<p>Still running. <a href='/r/{r['id']}'>Refresh</a></p>"
     if r.get("note"):

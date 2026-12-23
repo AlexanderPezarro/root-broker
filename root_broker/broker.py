@@ -62,12 +62,12 @@ class Broker:
         reason = str(msg.get("reason") or "").strip()
         if not reason:
             raise ValueError("--reason is required")
-        argv, files, warnings = prepare(msg.get("argv"), msg.get("cwd") or "/", uid)
+        argv, files, warnings, review = prepare(msg.get("argv"), msg.get("cwd") or "/", uid)
         with self.lock:
             rid = self.next_id
             self.next_id += 1
             r = dict(id=rid, uid=uid, user=uname(uid), argv=argv, cwd=msg.get("cwd") or "/", reason=reason[:500],
-                     files=files, warnings=warnings, created=time.time(), state="pending")
+                     files=files, warnings=warnings, review=review, created=time.time(), state="pending")
             self.reqs[rid] = r
             self.audit("request", id=rid, req=r)
             auto = argv in self.cfg["auto_approve"] and not warnings
@@ -130,6 +130,13 @@ class Broker:
                 if left <= 0:
                     return r
                 self.cond.wait(min(left, 5))
+
+
+def reviewable(r):
+    """True if every agent-editable file in r was captured as text the approver can read on the phone page.
+    A warned request without captured text (as from an older version) is not."""
+    review = r.get("review") or {}
+    return bool(review) and all(t is not None for t in review.values())
 
 
 def view(r, full=False):
