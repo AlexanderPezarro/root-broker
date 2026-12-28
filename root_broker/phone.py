@@ -138,15 +138,34 @@ class PhoneHandler(http.server.BaseHTTPRequestHandler):
         self.send_page(200, *pages.detail_page(r, self.broker.cfg, self.phone, token))
 
 
+class InterfaceChanged(Exception):
+    """The interface the listener is bound to was removed or recreated."""
+
+
+def ifindex(name):
+    try:
+        return socket.if_nametoindex(name)
+    except OSError:
+        return None
+
+
 class PhoneServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     bind_device = None
+    bound_index = None
 
     def server_bind(self):
         if self.bind_device:
+            self.bound_index = ifindex(self.bind_device)  # read first: a swap during the bind then shows up below
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.bind_device.encode())
         socketserver.TCPServer.server_bind(self)  # skip HTTPServer's reverse-DNS lookup
         self.server_name, self.server_port = self.server_address[:2]
+
+    def service_actions(self):
+        """Runs about twice a second in serve_forever. SO_BINDTODEVICE holds the interface's index, not its name,
+        so when tailscaled restarts and recreates tailscale0 the old socket stays open but refuses everyone."""
+        if self.bind_device and ifindex(self.bind_device) != self.bound_index:
+            raise InterfaceChanged
 
 
 def serve(broker, phone):
@@ -154,7 +173,7 @@ def serve(broker, phone):
     handler = type("Handler", (PhoneHandler,), {"broker": broker, "phone": phone,
                                                 "form_key": secrets.token_bytes(32)})
     PhoneServer.bind_device = phone["bind_device"]
-    while True:  # the Tailscale IP may not exist yet at boot
+    while True:  # the Tailscale IP may not exist yet, at boot or after tailscaled restarts
         try:
             srv = PhoneServer((host.strip("[]"), int(port)), handler)
         except OSError as e:
@@ -162,4 +181,9 @@ def serve(broker, phone):
             time.sleep(15)
             continue
         print(f"phone approvals on http://{phone['listen']} for {', '.join(phone['nodes'])}", flush=True)
-        srv.serve_forever()
+        try:
+            srv.serve_forever()
+        except InterfaceChanged:
+            print(f"phone listener: {phone['bind_device']} was removed or recreated; rebinding", file=sys.stderr, flush=True)
+        finally:
+            srv.server_close()

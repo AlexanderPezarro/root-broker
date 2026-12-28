@@ -78,7 +78,7 @@ The command's own exit code is passed through. Beyond that:
 The page shows the full command (one argument per line, with any non-ASCII or control characters highlighted), the reason, the warnings and the pinned file hashes. It has buttons to approve, approve and auto-approve for a while, or deny. These checks decide whether an approval counts:
 
 - **Tailscale identity.** For each connection, the daemon asks tailscaled which device sent it and accepts only the listed device StableIDs (`tailscale whois`). WireGuard authenticates that answer, so a process on the host itself, the agent included, can't pass for the phone.
-- **Tailscale interface.** The listener is bound to `tailscale0`, so only packets that actually arrived over Tailscale reach it.
+- **Tailscale interface.** The listener is bound to `tailscale0`, so only packets that actually arrived over Tailscale reach it. If tailscaled restarts and recreates the interface, the listener rebinds by itself within about 15 seconds, and pending requests are kept.
 - **No hijacking from other pages.** The Host header must match, which stops DNS rebinding, and a POST must be same-origin and carry an HMAC token that appears only inside the page. The page runs no scripts and can't be framed.
 - **Warned requests need sudo.** A request with ⚠ warnings can only be denied from the phone, unless you set `allow_warned`.
 
@@ -97,7 +97,7 @@ To keep your own settings next to the code, copy `config.example.json` to `confi
 
 The checkout can stay editable by the agent because the installed copy isn't: a change takes effect only after you re-run `install.sh`.
 
-**Smoke test:** `python3 tests/smoke.py` runs a real daemon as you against temporary paths and a fake tailscaled, and checks approve, deny, pinned files, TTL grants, the phone gate and restart handling. Run it before `install.sh`.
+**Smoke test:** `python3 tests/smoke.py` runs a real daemon as you against temporary paths and a fake tailscaled, and checks approve, deny, pinned files, TTL grants, the phone gate and restart handling. `unshare -rn python3 tests/rebind.py` recreates a dummy interface in a private network namespace and checks that the phone listener comes back. Where unprivileged user namespaces are blocked, as on Ubuntu by default, run it in a container with `--network none --cap-add NET_ADMIN --cap-add NET_RAW` and `iproute2` installed. Run both before `install.sh`.
 
 **Testing without root:** set `ROOT_BROKER_TEST=1`, point `ROOT_BROKER_SOCK`, `ROOT_BROKER_STATE` and `ROOT_BROKER_CONFIG` at temporary paths, and run `root-broker serve`.
 
